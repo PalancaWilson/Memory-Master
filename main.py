@@ -1,0 +1,520 @@
+"""
+main.py – Interface Pygame do Memory Master.
+Responsável: Clofia
+
+Correcção: pontuação no Modo Demonstração (bot_a / bot_b).
+"""
+
+import pygame
+import random
+import sys
+import time
+
+from game import novo_jogo
+
+# ------------------------------------------------------------
+# Configuração
+# ------------------------------------------------------------
+LARGURA, ALTURA = 960, 700
+FPS = 60
+
+COR_FUNDO_TOPO = (24, 26, 42)
+COR_FUNDO_BASE = (40, 44, 70)
+COR_PAINEL = (35, 38, 58)
+COR_PAINEL_BORDA = (70, 78, 120)
+COR_TEXTO = (240, 242, 250)
+COR_TEXTO_SUAVE = (170, 176, 200)
+COR_CARTA_VERSO = (58, 72, 120)
+COR_CARTA_VERSO_BORDA = (90, 110, 170)
+COR_CARTA_FRENTE = (245, 246, 252)
+COR_CARTA_FRENTE_BORDA = (200, 205, 225)
+COR_PAR = (90, 190, 130)
+COR_PAR_BORDA = (120, 230, 160)
+COR_ERRO = (220, 100, 100)
+COR_ACENTO = (120, 170, 255)
+COR_ACENTO2 = (255, 200, 120)
+COR_BOTAO = (70, 90, 150)
+COR_BOTAO_HOVER = (100, 125, 195)
+COR_BOTAO_BORDA = (120, 150, 220)
+
+TAM_CARTA = 92
+ESPACO = 14
+RAIO = 12
+DURACAO_FLIP = 0.25
+
+NIVEIS = [4, 6, 8, 10]
+EMOJIS = ["🐶", "🐱", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯",
+          "🍎", "🍌", "🍇", "🍓", "🚗", "⭐", "🎈", "🌵"]
+
+TEMPO_ESPERA = 0.6
+DELAY_BOT = 0.8
+
+# ------------------------------------------------------------
+# Inicialização
+# ------------------------------------------------------------
+pygame.init()
+ecra = pygame.display.set_mode((LARGURA, ALTURA))
+pygame.display.set_caption("Memory Master")
+relogio = pygame.time.Clock()
+
+try:
+    fonte_emoji = pygame.font.SysFont("Segoe UI Emoji", 44)
+except Exception:
+    fonte_emoji = pygame.font.Font(None, 44)
+
+fonte_hud = pygame.font.SysFont("Segoe UI", 18)
+fonte_hud_bold = pygame.font.SysFont("Segoe UI", 18, bold=True)
+fonte_titulo = pygame.font.SysFont("Segoe UI", 26, bold=True)
+fonte_menu = pygame.font.SysFont("Segoe UI", 24, bold=True)
+fonte_grande = pygame.font.SysFont("Segoe UI", 52, bold=True)
+fonte_sub = pygame.font.SysFont("Segoe UI", 20)
+
+
+# ------------------------------------------------------------
+# Utilitários
+# ------------------------------------------------------------
+def desenhar_gradiente():
+    for y in range(ALTURA):
+        t = y / ALTURA
+        r = int(COR_FUNDO_TOPO[0] * (1 - t) + COR_FUNDO_BASE[0] * t)
+        g = int(COR_FUNDO_TOPO[1] * (1 - t) + COR_FUNDO_BASE[1] * t)
+        b = int(COR_FUNDO_TOPO[2] * (1 - t) + COR_FUNDO_BASE[2] * t)
+        pygame.draw.line(ecra, (r, g, b), (0, y), (LARGURA, y))
+
+
+def desenhar_painel(rect, cor_fundo=COR_PAINEL, cor_borda=COR_PAINEL_BORDA, raio=14):
+    sombra = rect.move(0, 3)
+    pygame.draw.rect(ecra, (15, 16, 26), sombra, border_radius=raio)
+    pygame.draw.rect(ecra, cor_fundo, rect, border_radius=raio)
+    pygame.draw.rect(ecra, cor_borda, rect, 2, border_radius=raio)
+
+
+def desenhar_texto_centrado(texto, fonte, cor, centro):
+    surf = fonte.render(texto, True, cor)
+    ecra.blit(surf, surf.get_rect(center=centro))
+    return surf
+
+
+def substituir_simbolos_por_emojis(estado):
+    grupos = {}
+    for c in estado.tabuleiro.cartas.values():
+        grupos.setdefault(c.simbolo, []).append(c)
+    for i, (_, grupo) in enumerate(sorted(grupos.items())):
+        emoji = EMOJIS[i % len(EMOJIS)]
+        for c in grupo:
+            c.simbolo = emoji
+
+
+def calcular_rects(estado):
+    posicoes = list(estado.tabuleiro.cartas.keys())
+    n = len(posicoes)
+    colunas = 4 if n <= 16 else 5
+    linhas = (n + colunas - 1) // colunas
+
+    largura_grelha = colunas * TAM_CARTA + (colunas - 1) * ESPACO
+    altura_grelha = linhas * TAM_CARTA + (linhas - 1) * ESPACO
+
+    x0 = (LARGURA - largura_grelha) // 2
+    y0 = 150 + (ALTURA - 150 - altura_grelha) // 2 - 40
+
+    rects = {}
+    for i, pos in enumerate(posicoes):
+        lin = i // colunas
+        col = i % colunas
+        x = x0 + col * (TAM_CARTA + ESPACO)
+        y = y0 + lin * (TAM_CARTA + ESPACO)
+        rects[pos] = pygame.Rect(x, y, TAM_CARTA, TAM_CARTA)
+    return rects
+
+
+def desenhar_carta_animada(rect, carta, animacao=None, destaque_erro=False):
+    sombra = rect.move(0, 4)
+    pygame.draw.rect(ecra, (12, 13, 22), sombra, border_radius=RAIO)
+
+    escala = 1.0
+    mostrar_frente = carta.virada or carta.encontrada
+    if animacao is not None:
+        t = (time.time() - animacao["inicio"]) / DURACAO_FLIP
+        if t < 0.5:
+            escala = 1.0 - (t / 0.5)
+            mostrar_frente = False
+        elif t < 1.0:
+            escala = (t - 0.5) / 0.5
+            mostrar_frente = True
+        else:
+            escala = 1.0
+            mostrar_frente = carta.virada or carta.encontrada
+
+    largura = max(2, int(rect.width * escala))
+    rect_anim = pygame.Rect(0, 0, largura, rect.height)
+    rect_anim.center = rect.center
+
+    if carta.encontrada:
+        pygame.draw.rect(ecra, COR_PAR, rect_anim, border_radius=RAIO)
+        pygame.draw.rect(ecra, COR_PAR_BORDA, rect_anim, 3, border_radius=RAIO)
+        surf = fonte_emoji.render(carta.simbolo, True, (255, 255, 255))
+        ecra.blit(surf, surf.get_rect(center=rect_anim.center))
+    elif mostrar_frente:
+        pygame.draw.rect(ecra, COR_CARTA_FRENTE, rect_anim, border_radius=RAIO)
+        borda = COR_ERRO if destaque_erro else COR_CARTA_FRENTE_BORDA
+        pygame.draw.rect(ecra, borda, rect_anim, 3, border_radius=RAIO)
+        surf = fonte_emoji.render(carta.simbolo, True, (30, 32, 48))
+        ecra.blit(surf, surf.get_rect(center=rect_anim.center))
+    else:
+        pygame.draw.rect(ecra, COR_CARTA_VERSO, rect_anim, border_radius=RAIO)
+        pygame.draw.rect(ecra, COR_CARTA_VERSO_BORDA, rect_anim, 3, border_radius=RAIO)
+        raio_int = min(18, max(2, largura // 2))
+        pygame.draw.circle(ecra, (70, 88, 140), rect_anim.center, raio_int)
+        pygame.draw.circle(ecra, (90, 110, 170), rect_anim.center, raio_int, 2)
+        interro = fonte_titulo.render("?", True, (180, 195, 235))
+        ecra.blit(interro, interro.get_rect(center=rect_anim.center))
+
+
+def desenhar_cartas(estado, rects, animacoes, erro_pos=None):
+    for pos, carta in estado.tabuleiro.cartas.items():
+        anim = animacoes.get(pos)
+        if anim is not None and time.time() - anim["inicio"] >= DURACAO_FLIP:
+            animacoes.pop(pos, None)
+            anim = None
+        desenhar_carta_animada(rects[pos], carta, anim, destaque_erro=(pos == erro_pos))
+
+
+def desenhar_hud(estado, nivel_idx, modo):
+    painel_esq = pygame.Rect(20, 20, 300, 90)
+    desenhar_painel(painel_esq)
+    ecra.blit(fonte_titulo.render("MEMORY MASTER", True, COR_TEXTO), (38, 30))
+    ecra.blit(fonte_hud.render(f"Nível {nivel_idx + 1} / {len(NIVEIS)}", True, COR_TEXTO_SUAVE), (38, 66))
+
+    painel_centro = pygame.Rect(LARGURA // 2 - 180, 20, 360, 90)
+    desenhar_painel(painel_centro)
+    pontos = estado.pontuacao
+    if modo == "jogador":
+        txt_a = f"Humano  {pontos.get('humano', 0)}"
+        txt_b = f"Bot  {pontos.get('bot', 0)}"
+    else:
+        txt_a = f"Bot A  {pontos.get('bot_a', 0)}"
+        txt_b = f"Bot B  {pontos.get('bot_b', 0)}"
+    ecra.blit(fonte_hud_bold.render(txt_a, True, COR_ACENTO), (LARGURA // 2 - 150, 40))
+    ecra.blit(fonte_hud_bold.render(txt_b, True, COR_ACENTO2), (LARGURA // 2 + 30, 40))
+
+    total = estado.tabuleiro.n_pares
+    encontrados = estado.tabuleiro.pares_encontrados()
+    barra_rect = pygame.Rect(LARGURA // 2 - 150, 80, 300, 12)
+    pygame.draw.rect(ecra, (50, 55, 80), barra_rect, border_radius=6)
+    if total > 0:
+        w = int(300 * encontrados / total)
+        pygame.draw.rect(ecra, COR_ACENTO, (barra_rect.x, barra_rect.y, w, 12), border_radius=6)
+
+    painel_dir = pygame.Rect(LARGURA - 320, 20, 300, 90)
+    desenhar_painel(painel_dir)
+    turno = estado.turno.replace("_", " ").capitalize()
+    cor_turno = COR_PAR if ("humano" in estado.turno or estado.turno == "bot_a") else COR_ACENTO2
+    ecra.blit(fonte_hud.render("Turno", True, COR_TEXTO_SUAVE), (LARGURA - 300, 32))
+    ecra.blit(fonte_hud_bold.render(turno, True, cor_turno), (LARGURA - 300, 58))
+
+
+def desenhar_painel_memoria(estado):
+    painel = pygame.Rect(LARGURA - 220, 130, 200, ALTURA - 160)
+    desenhar_painel(painel)
+    ecra.blit(fonte_hud_bold.render("Memória dos Bots", True, COR_TEXTO), (painel.x + 14, painel.y + 12))
+
+    y = painel.y + 44
+    for bot in ("bot_a", "bot_b"):
+        mem = estado.memoria_bots.get(bot, {})
+        cor = COR_ACENTO if bot == "bot_a" else COR_ACENTO2
+        ecra.blit(fonte_hud_bold.render(bot.replace("_", " ").upper(), True, cor), (painel.x + 14, y))
+        y += 24
+        if not mem:
+            ecra.blit(fonte_hud.render("(vazio)", True, COR_TEXTO_SUAVE), (painel.x + 24, y))
+            y += 24
+        else:
+            for pos, simbolo in list(mem.items())[:10]:
+                txt = f"{pos}  {simbolo}"
+                ecra.blit(fonte_hud.render(txt, True, (210, 215, 235)), (painel.x + 24, y))
+                y += 22
+        y += 8
+
+
+# ------------------------------------------------------------
+# Registo de features do jogador
+# ------------------------------------------------------------
+def registar_inicio_turno_humano(estado):
+    estado.tempo_inicio_turno = time.time()
+
+
+def registar_clique_humano(estado, pos_clicada):
+    agora = time.time()
+    if estado.tempo_inicio_turno is not None and estado.primeira_carta_turno is None:
+        tempo_resposta = agora - estado.tempo_inicio_turno
+        estado.features_atuais["tempo_resposta"].append(tempo_resposta)
+        estado.primeira_carta_turno = pos_clicada
+
+    linhas = max(p[0] for p in estado.tabuleiro.cartas.keys()) + 1
+    colunas = max(p[1] for p in estado.tabuleiro.cartas.keys()) + 1
+    lin, col = pos_clicada
+    no_canto = (lin in (0, linhas - 1)) and (col in (0, colunas - 1))
+    if no_canto:
+        estado.features_atuais["cliques_canto"] += 1
+    else:
+        estado.features_atuais["cliques_centro"] += 1
+
+
+def registar_resultado_turno(estado, resultado):
+    if resultado == "par":
+        estado.features_atuais["pares_encontrados"] += 1
+        estado.features_atuais["erros_consecutivos"] = 0
+        estado.features_atuais["tentativas"] += 1
+    else:
+        estado.features_atuais["erros_consecutivos"] += 1
+        estado.features_atuais["tentativas"] += 1
+    estado.tempo_inicio_turno = None
+    estado.primeira_carta_turno = None
+
+
+def obter_features_sessao(estado):
+    f = estado.features_atuais
+    tentativas = max(1, f["tentativas"])
+    tempo_medio = sum(f["tempo_resposta"]) / max(1, len(f["tempo_resposta"]))
+    total_cliques = f["cliques_canto"] + f["cliques_centro"]
+    pref_canto = f["cliques_canto"] / total_cliques if total_cliques > 0 else 0.5
+    return {
+        "tempo_resposta_medio": round(tempo_medio, 2),
+        "erros_consecutivos": f["erros_consecutivos"],
+        "taxa_acerto": round(f["pares_encontrados"] / tentativas, 2),
+        "preferencia_canto": round(pref_canto, 2),
+        "pares_encontrados": f["pares_encontrados"],
+        "tentativas": tentativas,
+    }
+
+
+def imprimir_features(estado, nivel_idx):
+    feats = obter_features_sessao(estado)
+    print(f"\n=== Features do jogador – Nível {nivel_idx + 1} ===")
+    for k, v in feats.items():
+        print(f"  {k}: {v}")
+    print("=" * 40)
+
+
+def predict_player_level(features):
+    return 1
+
+
+# ------------------------------------------------------------
+# Menu
+# ------------------------------------------------------------
+def ecra_menu():
+    rect_jogador = pygame.Rect(LARGURA // 2 - 200, 300, 400, 64)
+    rect_demo = pygame.Rect(LARGURA // 2 - 200, 390, 400, 64)
+    rect_sair = pygame.Rect(LARGURA // 2 - 200, 480, 400, 64)
+
+    while True:
+        for evento in pygame.event.get():
+            if evento.type == pygame.QUIT:
+                return None
+            if evento.type == pygame.KEYDOWN:
+                if evento.key == pygame.K_1:
+                    return "jogador"
+                if evento.key == pygame.K_2:
+                    return "demo"
+                if evento.key == pygame.K_ESCAPE:
+                    return None
+            if evento.type == pygame.MOUSEBUTTONDOWN and evento.button == 1:
+                if rect_jogador.collidepoint(evento.pos):
+                    return "jogador"
+                if rect_demo.collidepoint(evento.pos):
+                    return "demo"
+                if rect_sair.collidepoint(evento.pos):
+                    return None
+
+        desenhar_gradiente()
+        sombra = fonte_grande.render("MEMORY MASTER", True, (10, 12, 20))
+        ecra.blit(sombra, sombra.get_rect(center=(LARGURA // 2 + 2, 152)))
+        desenhar_texto_centrado("MEMORY MASTER", fonte_grande, COR_TEXTO, (LARGURA // 2, 150))
+        desenhar_texto_centrado("Jogo de memória com Inteligência Artificial",
+                                fonte_sub, COR_TEXTO_SUAVE, (LARGURA // 2, 210))
+
+        rato = pygame.mouse.get_pos()
+        for rect, texto, cor_base in [
+            (rect_jogador, "1   Modo Jogador  (Humano vs Bot)", COR_BOTAO),
+            (rect_demo, "2   Modo Demonstração  (Bot vs Bot)", COR_BOTAO),
+            (rect_sair, "ESC   Sair", (60, 60, 80)),
+        ]:
+            hover = rect.collidepoint(rato)
+            cor = COR_BOTAO_HOVER if hover else cor_base
+            sombra_rect = rect.move(0, 4)
+            pygame.draw.rect(ecra, (12, 13, 22), sombra_rect, border_radius=14)
+            pygame.draw.rect(ecra, cor, rect, border_radius=14)
+            pygame.draw.rect(ecra, COR_BOTAO_BORDA if hover else COR_PAINEL_BORDA, rect, 2, border_radius=14)
+            desenhar_texto_centrado(texto, fonte_menu, COR_TEXTO, rect.center)
+
+        pygame.display.flip()
+        relogio.tick(FPS)
+
+
+# ------------------------------------------------------------
+# Jogo
+# ------------------------------------------------------------
+def jogar(modo):
+    nivel_idx = 0
+    while nivel_idx < len(NIVEIS):
+        n_pares = NIVEIS[nivel_idx]
+        estado = novo_jogo(n_pares=n_pares, modo=modo)
+        substituir_simbolos_por_emojis(estado)
+
+        # CORREÇÃO: inicializar pontuação conforme o modo
+        if modo == "demo":
+            estado.pontuacao = {"bot_a": 0, "bot_b": 0}
+            estado.turno = "bot_a"
+        else:
+            estado.pontuacao = {"humano": 0, "bot": 0}
+            estado.turno = "humano"
+            registar_inicio_turno_humano(estado)
+
+        estado.features_atuais = {
+            "tempo_resposta": [],
+            "erros_consecutivos": 0,
+            "pares_encontrados": 0,
+            "tentativas": 0,
+            "cliques_canto": 0,
+            "cliques_centro": 0,
+        }
+        estado.tempo_inicio_turno = None
+        estado.primeira_carta_turno = None
+
+        resultado = loop_partida(estado, nivel_idx, modo)
+        if resultado is None:
+            return
+
+        if modo == "jogador":
+            imprimir_features(estado, nivel_idx)
+            nivel_ml = predict_player_level(obter_features_sessao(estado))
+            print(f"Nível detectado pelo ML (placeholder): {nivel_ml}")
+
+        if resultado == "vitoria_humano" or modo == "demo":
+            nivel_idx += 1
+
+
+def loop_partida(estado, nivel_idx, modo):
+    primeira = None
+    segunda = None
+    tempo_revelacao = 0
+    aguardar_bot = False
+    tempo_bot = 0
+    erro_pos = None
+    tempo_erro = 0
+    animacoes = {}
+
+    while True:
+        rects = calcular_rects(estado)
+        agora = time.time()
+
+        for evento in pygame.event.get():
+            if evento.type == pygame.QUIT:
+                return None
+            if evento.type == pygame.KEYDOWN and evento.key == pygame.K_ESCAPE:
+                return None
+
+            if evento.type == pygame.MOUSEBUTTONDOWN and evento.button == 1:
+                if modo == "jogador" and estado.turno == "humano" and segunda is None and not aguardar_bot:
+                    pos_clicada = None
+                    for pos, rect in rects.items():
+                        if rect.collidepoint(evento.pos):
+                            pos_clicada = pos
+                            break
+                    if pos_clicada is None:
+                        continue
+                    carta = estado.tabuleiro.cartas[pos_clicada]
+                    if carta.encontrada or carta.virada:
+                        continue
+
+                    registar_clique_humano(estado, pos_clicada)
+
+                    if primeira is None:
+                        estado.tabuleiro.revelar(pos_clicada)
+                        animacoes[pos_clicada] = {"inicio": time.time()}
+                        primeira = pos_clicada
+                    else:
+                        if pos_clicada == primeira:
+                            continue
+                        estado.tabuleiro.revelar(pos_clicada)
+                        animacoes[pos_clicada] = {"inicio": time.time()}
+                        segunda = pos_clicada
+                        tempo_revelacao = agora
+
+        if segunda is not None and agora - tempo_revelacao >= TEMPO_ESPERA:
+            pos1, pos2 = primeira, segunda
+            primeira = None
+            segunda = None
+            era_par = estado.tabuleiro.verificar_par(pos1, pos2)
+            if era_par:
+                if estado.turno in estado.pontuacao:
+                    estado.pontuacao[estado.turno] += 1
+                estado.historico.append((estado.turno, pos1, pos2, "par"))
+                if estado.turno == "bot":
+                    aguardar_bot = True
+                    tempo_bot = time.time()
+                if modo == "jogador" and estado.turno == "humano":
+                    registar_resultado_turno(estado, "par")
+            else:
+                estado.tabuleiro.esconder(pos1, pos2)
+                estado.historico.append((estado.turno, pos1, pos2, "erro"))
+                erro_pos = pos1
+                tempo_erro = agora
+                if modo == "jogador":
+                    if estado.turno == "humano":
+                        registar_resultado_turno(estado, "erro")
+                    estado.turno = "bot" if estado.turno == "humano" else "humano"
+                else:
+                    estado.turno = "bot_b" if estado.turno == "bot_a" else "bot_a"
+                if estado.turno == "bot":
+                    aguardar_bot = True
+                    tempo_bot = time.time()
+
+        turno_bot = (estado.turno == "bot") or (modo == "demo")
+        if turno_bot and segunda is None and not estado.tabuleiro.fim_de_jogo():
+            if modo == "demo" or aguardar_bot:
+                if time.time() - tempo_bot > DELAY_BOT:
+                    livres = estado.tabuleiro.posicoes_livres()
+                    if len(livres) >= 2:
+                        p1, p2 = random.sample(livres, 2)
+                        estado.tabuleiro.revelar(p1)
+                        estado.tabuleiro.revelar(p2)
+                        animacoes[p1] = {"inicio": time.time()}
+                        animacoes[p2] = {"inicio": time.time()}
+                        primeira = p1
+                        segunda = p2
+                        tempo_revelacao = time.time()
+                        bot = estado.turno if modo == "demo" else "bot"
+                        estado.memoria_bots.setdefault(bot, {})
+                        estado.memoria_bots[bot][p1] = estado.tabuleiro.cartas[p1].simbolo
+                        estado.memoria_bots[bot][p2] = estado.tabuleiro.cartas[p2].simbolo
+                    aguardar_bot = False
+                    tempo_bot = time.time()
+
+        desenhar_gradiente()
+        desenhar_hud(estado, nivel_idx, modo)
+        desenhar_cartas(estado, rects, animacoes, erro_pos if agora - tempo_erro < 0.4 else None)
+        if modo == "demo":
+            desenhar_painel_memoria(estado)
+
+        if estado.tabuleiro.fim_de_jogo():
+            if modo == "jogador":
+                return "vitoria_humano" if estado.pontuacao.get("humano", 0) >= estado.pontuacao.get("bot", 0) else "vitoria_bot"
+            return "vitoria_humano"
+
+        pygame.display.flip()
+        relogio.tick(FPS)
+
+
+def main():
+    while True:
+        modo = ecra_menu()
+        if modo is None:
+            break
+        jogar(modo)
+    pygame.quit()
+    sys.exit()
+
+
+if __name__ == "__main__":
+    main()
