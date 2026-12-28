@@ -24,18 +24,21 @@ Demonstrar a aplicação efectiva de conceitos de IA num jogo digital funcional:
 | Elemento | Responsabilidade | Ficheiros |
 |---|---|---|
 | Clofia | Interface, regras, integração | `main.py`, `game.py` |
-| Alessandro | Agentes, aprendizagem automática | `ai.py` (agentes), `ml.py` |
+| Alessandro | Agentes, aprendizagem automática | `agents/`, `ml.py`, `demo_ml.py` |
 | Palanca | Pesquisa, CSP, agentes lógicos | `ai.py` (pesquisa e lógica) |
 
 ## Estrutura do projecto
 
-memory_master/
+Memory-Master/
 ├── main.py # arranque, menus, modos de jogo
 ├── game.py # regras, tabuleiro, estados, pontuação
-├── ai.py # agentes, BFS, A*, CSP, inferência
-├── ml.py # modelo scikit-learn + adaptação
-├── data/ # logs, modelo .pkl
-└── README.md
+├── agents/ # Agente, AgenteHumano e AgenteBot
+├── ml.py # classificação, avaliação e actualização de sessões
+├── demo_ml.py # demonstração terminal da adaptação
+├── tests/ # testes de agentes e aprendizagem automática
+├── docs/ # documentação técnica para a defesa
+├── ai.py # ponto de integração previsto para pesquisa/inferência
+└── models/ # modelo treinado, gerado quando necessário
 
 ## Ferramentas
 
@@ -47,3 +50,13 @@ memory_master/
 - BFS e A* próprios (pesquisa)
 - Forward chaining próprio (agentes lógicos)
 - Git + GitHub
+
+## Implementação dos agentes e ML
+
+A arquitectura, as features, a geração/avaliação dos dados, a segurança e as
+limitações estão documentadas em
+[docs/defesa_agentes_aprendizagem.md](docs/defesa_agentes_aprendizagem.md).
+Executar `python -m pytest -q` para os testes e `python demo_ml.py` para observar
+a classificação de dois perfis e as justificações do bot. O jogo actual continua
+a ser proprietário da interface/mecânica; a integração dos novos agentes no loop
+Pygame deve ser feita no ponto de integração da equipa, sem duplicar as regras.
