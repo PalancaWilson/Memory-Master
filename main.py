@@ -42,11 +42,45 @@ RAIO = 12
 DURACAO_FLIP = 0.25
 
 NIVEIS = [4, 6, 8, 10]
+DIFICULDADES = ((1, "Fácil"), (2, "Média"), (3, "Difícil"))
 EMOJIS = ["🐶", "🐱", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯",
           "🍎", "🍌", "🍇", "🍓", "🚗", "⭐", "🎈", "🌵"]
 
 TEMPO_ESPERA = 0.6
 DELAY_BOT = 0.8
+
+
+def rect_botao_menu():
+    return pygame.Rect(38, ALTURA - 46, 100, 30)
+
+
+def rect_botao_pontuacao():
+    return pygame.Rect(146, ALTURA - 46, 120, 30)
+
+
+def rect_botao_sair():
+    return pygame.Rect(274, ALTURA - 46, 80, 30)
+
+
+def rect_botao_fechar():
+    return pygame.Rect(LARGURA // 2 - 70, ALTURA // 2 + 120, 140, 36)
+
+
+def clicou_botao(evento, rect):
+    return (evento.type == pygame.MOUSEBUTTONDOWN
+            and evento.button == 1
+            and rect.collidepoint(evento.pos))
+
+
+def desenhar_botao(rect, texto, seleccionado=False, cor_base=COR_BOTAO, fonte=None):
+    fonte = fonte or fonte_menu
+    hover = rect.collidepoint(pygame.mouse.get_pos())
+    cor = COR_PAR if seleccionado else (COR_BOTAO_HOVER if hover else cor_base)
+    pygame.draw.rect(ecra, (12, 13, 22), rect.move(0, 3), border_radius=10)
+    pygame.draw.rect(ecra, cor, rect, border_radius=10)
+    borda = COR_PAR_BORDA if seleccionado else (COR_BOTAO_BORDA if hover else COR_PAINEL_BORDA)
+    pygame.draw.rect(ecra, borda, rect, 2, border_radius=10)
+    desenhar_texto_centrado(texto, fonte, COR_TEXTO, rect.center)
 
 # ------------------------------------------------------------
 # Inicialização
@@ -178,13 +212,16 @@ def desenhar_cartas(estado, rects, animacoes, mapa_visual, erro_pos=None):
         desenhar_carta_animada(rects[pos], carta, mapa_visual, anim, destaque_erro=(pos == erro_pos))
 
 
-def desenhar_hud(estado, nivel_idx, modo):
+def desenhar_hud(estado, nivel_idx, modo, dificuldade=1, mostrar_pontuacao=False):
     painel_esq = pygame.Rect(20, 20, 300, 90)
     desenhar_painel(painel_esq)
     ecra.blit(fonte_titulo.render("MEMORY MASTER", True, COR_TEXTO), (38, 30))
-    ecra.blit(fonte_hud.render(f"Nível {nivel_idx + 1} / {len(NIVEIS)}", True, COR_TEXTO_SUAVE), (38, 66))
+    nome_dificuldade = dict(DIFICULDADES).get(dificuldade, "Fácil")
+    ecra.blit(fonte_hud.render(
+        f"Nível {nivel_idx + 1} / {len(NIVEIS)} · {nome_dificuldade}",
+        True, COR_TEXTO_SUAVE), (38, 66))
 
-    painel_centro = pygame.Rect(LARGURA // 2 - 180, 20, 360, 90)
+    painel_centro = pygame.Rect(LARGURA // 2 - 180, 20, 360, 110)
     desenhar_painel(painel_centro)
     pontos = estado.pontuacao
     if modo == "jogador":
@@ -193,12 +230,13 @@ def desenhar_hud(estado, nivel_idx, modo):
     else:
         txt_a = f"Bot A  {pontos.get('bot_a', 0)}"
         txt_b = f"Bot B  {pontos.get('bot_b', 0)}"
-    ecra.blit(fonte_hud_bold.render(txt_a, True, COR_ACENTO), (LARGURA // 2 - 150, 40))
-    ecra.blit(fonte_hud_bold.render(txt_b, True, COR_ACENTO2), (LARGURA // 2 + 30, 40))
+    ecra.blit(fonte_hud.render("Pontuação", True, COR_TEXTO_SUAVE), (LARGURA // 2 - 150, 28))
+    ecra.blit(fonte_hud_bold.render(txt_a, True, COR_PAR), (LARGURA // 2 - 150, 50))
+    ecra.blit(fonte_hud_bold.render(txt_b, True, COR_ACENTO2), (LARGURA // 2 + 30, 50))
 
     total = estado.tabuleiro.n_pares
     encontrados = estado.tabuleiro.pares_encontrados()
-    barra_rect = pygame.Rect(LARGURA // 2 - 150, 80, 300, 12)
+    barra_rect = pygame.Rect(LARGURA // 2 - 150, 96, 300, 12)
     pygame.draw.rect(ecra, (50, 55, 80), barra_rect, border_radius=6)
     if total > 0:
         w = int(300 * encontrados / total)
@@ -215,6 +253,33 @@ def desenhar_hud(estado, nivel_idx, modo):
     decisao = getattr(estado, "ultima_decisao", "")
     if decisao:
         ecra.blit(fonte_hud.render(decisao, True, COR_ACENTO), (LARGURA - 300, 98))
+
+    fonte_botao = pygame.font.SysFont("Segoe UI", 16, bold=True)
+    desenhar_botao(rect_botao_menu(), "← Menu", fonte=fonte_botao)
+    desenhar_botao(rect_botao_pontuacao(), "Pontuação", seleccionado=mostrar_pontuacao, fonte=fonte_botao)
+    desenhar_botao(rect_botao_sair(), "Sair", cor_base=(80, 55, 65), fonte=fonte_botao)
+
+
+def desenhar_overlay_pontuacao(estado, nivel_idx):
+    painel = pygame.Rect(LARGURA // 2 - 210, ALTURA // 2 - 170, 420, 340)
+    desenhar_painel(painel)
+    ecra.blit(fonte_titulo.render("Pontuação do Humano", True, COR_TEXTO),
+              (painel.x + 24, painel.y + 20))
+    features = obter_features_sessao(estado)
+    linhas = [
+        f"Pares do humano: {estado.pontuacao.get('humano', 0)} / {estado.tabuleiro.n_pares}",
+        f"Pares do bot: {estado.pontuacao.get('bot', 0)}",
+        f"Tentativas: {features['tentativas']}",
+        f"Taxa de acerto: {features['taxa_acerto']:.0%}",
+        f"Tempo médio: {features['tempo_resposta_medio']:.2f} s",
+        f"Erros consecutivos: {features['erros_consecutivos']}",
+        f"Nível: {nivel_idx + 1} · IA: {estado.nivel_detectado or '—'}",
+    ]
+    y = painel.y + 68
+    for texto in linhas:
+        ecra.blit(fonte_hud.render(texto, True, (215, 220, 240)), (painel.x + 24, y))
+        y += 30
+    desenhar_botao(rect_botao_fechar(), "Fechar", fonte=fonte_hud_bold)
 
 
 def desenhar_painel_memoria(estado, mapa_visual):
@@ -302,10 +367,61 @@ def imprimir_features(estado, nivel_idx):
 # ------------------------------------------------------------
 # Menu
 # ------------------------------------------------------------
-def ecra_menu():
-    rect_jogador = pygame.Rect(LARGURA // 2 - 200, 300, 400, 64)
-    rect_demo = pygame.Rect(LARGURA // 2 - 200, 390, 400, 64)
-    rect_sair = pygame.Rect(LARGURA // 2 - 200, 480, 400, 64)
+def ecra_opcoes(opcoes):
+    largura_botao = 180
+    espaco_botoes = 14
+    x_inicial = (LARGURA - (4 * largura_botao + 3 * espaco_botoes)) // 2
+    rects_niveis = [
+        pygame.Rect(x_inicial + i * (largura_botao + espaco_botoes), 280,
+                    largura_botao, 60)
+        for i in range(len(NIVEIS))
+    ]
+    largura_dif = 220
+    espaco_dif = 16
+    x_dif = (LARGURA - (3 * largura_dif + 2 * espaco_dif)) // 2
+    rects_dificuldades = [
+        pygame.Rect(x_dif + i * (largura_dif + espaco_dif), 405, largura_dif, 60)
+        for i in range(len(DIFICULDADES))
+    ]
+    rect_voltar = pygame.Rect(LARGURA // 2 - 110, 525, 220, 56)
+
+    while True:
+        for evento in pygame.event.get():
+            if evento.type == pygame.QUIT or (evento.type == pygame.KEYDOWN
+                                              and evento.key == pygame.K_ESCAPE):
+                return opcoes
+            if clicou_botao(evento, rect_voltar):
+                return opcoes
+            for idx, rect in enumerate(rects_niveis):
+                if clicou_botao(evento, rect):
+                    opcoes["nivel_inicial"] = idx
+            for nivel, rect in zip((d for d, _ in DIFICULDADES), rects_dificuldades):
+                if clicou_botao(evento, rect):
+                    opcoes["dificuldade"] = nivel
+
+        desenhar_gradiente()
+        desenhar_texto_centrado("ESCOLHER NÍVEL", fonte_grande, COR_TEXTO, (LARGURA // 2, 130))
+        desenhar_texto_centrado("Nível inicial (número de pares)",
+                                fonte_sub, COR_TEXTO_SUAVE, (LARGURA // 2, 220))
+        for idx, (rect, n_pares) in enumerate(zip(rects_niveis, NIVEIS)):
+            desenhar_botao(rect, f"{idx + 1}  ·  {n_pares} pares",
+                           seleccionado=(opcoes["nivel_inicial"] == idx))
+        desenhar_texto_centrado("Dificuldade (restrições do tabuleiro)",
+                                fonte_sub, COR_TEXTO_SUAVE, (LARGURA // 2, 355))
+        for (nivel, nome), rect in zip(DIFICULDADES, rects_dificuldades):
+            desenhar_botao(rect, f"{nivel}  ·  {nome}",
+                           seleccionado=(opcoes["dificuldade"] == nivel))
+        desenhar_botao(rect_voltar, "← Voltar ao Menu", cor_base=(60, 60, 80))
+
+        pygame.display.flip()
+        relogio.tick(FPS)
+
+
+def ecra_menu(opcoes):
+    rect_jogador = pygame.Rect(LARGURA // 2 - 200, 280, 400, 60)
+    rect_demo = pygame.Rect(LARGURA // 2 - 200, 355, 400, 60)
+    rect_opcoes = pygame.Rect(LARGURA // 2 - 200, 430, 400, 60)
+    rect_sair = pygame.Rect(LARGURA // 2 - 200, 505, 400, 60)
 
     while True:
         for evento in pygame.event.get():
@@ -313,18 +429,21 @@ def ecra_menu():
                 return None
             if evento.type == pygame.KEYDOWN:
                 if evento.key == pygame.K_1:
-                    return "jogador"
+                    return "jogador", opcoes
                 if evento.key == pygame.K_2:
-                    return "demo"
+                    return "demo", opcoes
+                if evento.key == pygame.K_3:
+                    ecra_opcoes(opcoes)
                 if evento.key == pygame.K_ESCAPE:
                     return None
-            if evento.type == pygame.MOUSEBUTTONDOWN and evento.button == 1:
-                if rect_jogador.collidepoint(evento.pos):
-                    return "jogador"
-                if rect_demo.collidepoint(evento.pos):
-                    return "demo"
-                if rect_sair.collidepoint(evento.pos):
-                    return None
+            if clicou_botao(evento, rect_jogador):
+                return "jogador", opcoes
+            if clicou_botao(evento, rect_demo):
+                return "demo", opcoes
+            if clicou_botao(evento, rect_opcoes):
+                ecra_opcoes(opcoes)
+            if clicou_botao(evento, rect_sair):
+                return None
 
         desenhar_gradiente()
         sombra = fonte_grande.render("MEMORY MASTER", True, (10, 12, 20))
@@ -332,11 +451,17 @@ def ecra_menu():
         desenhar_texto_centrado("MEMORY MASTER", fonte_grande, COR_TEXTO, (LARGURA // 2, 150))
         desenhar_texto_centrado("Jogo de memória com Inteligência Artificial",
                                 fonte_sub, COR_TEXTO_SUAVE, (LARGURA // 2, 210))
+        nivel = opcoes["nivel_inicial"]
+        dificuldade = dict(DIFICULDADES).get(opcoes["dificuldade"], "Fácil")
+        desenhar_texto_centrado(
+            f"Nível {nivel + 1} ({NIVEIS[nivel]} pares) · Dificuldade: {dificuldade}",
+            fonte_hud, COR_ACENTO, (LARGURA // 2, 245))
 
         rato = pygame.mouse.get_pos()
         for rect, texto, cor_base in [
             (rect_jogador, "1   Modo Jogador  (Humano vs Bot)", COR_BOTAO),
             (rect_demo, "2   Modo Demonstração  (Bot vs Bot)", COR_BOTAO),
+            (rect_opcoes, "3   Escolher nível / dificuldade", COR_BOTAO),
             (rect_sair, "ESC   Sair", (60, 60, 80)),
         ]:
             hover = rect.collidepoint(rato)
@@ -346,6 +471,55 @@ def ecra_menu():
             pygame.draw.rect(ecra, cor, rect, border_radius=14)
             pygame.draw.rect(ecra, COR_BOTAO_BORDA if hover else COR_PAINEL_BORDA, rect, 2, border_radius=14)
             desenhar_texto_centrado(texto, fonte_menu, COR_TEXTO, rect.center)
+
+        pygame.display.flip()
+        relogio.tick(FPS)
+
+
+def ecra_resultado(estado, nivel_idx, modo, nivel_ml):
+    rect_continuar = pygame.Rect(LARGURA // 2 - 210, 470, 200, 56)
+    rect_menu = pygame.Rect(LARGURA // 2 + 10, 470, 200, 56)
+    rect_sair = pygame.Rect(LARGURA // 2 - 100, 545, 200, 50)
+
+    while True:
+        for evento in pygame.event.get():
+            if evento.type == pygame.QUIT:
+                return "sair"
+            if clicou_botao(evento, rect_continuar):
+                return "continuar"
+            if clicou_botao(evento, rect_menu):
+                return "menu"
+            if clicou_botao(evento, rect_sair):
+                return "sair"
+            if evento.type == pygame.KEYDOWN:
+                if evento.key in (pygame.K_RETURN, pygame.K_SPACE):
+                    return "continuar"
+                if evento.key == pygame.K_ESCAPE:
+                    return "menu"
+
+        desenhar_gradiente()
+        desenhar_texto_centrado(f"FIM DO NÍVEL {nivel_idx + 1}",
+                                fonte_grande, COR_TEXTO, (LARGURA // 2, 160))
+        pontos = estado.pontuacao
+        if modo == "jogador":
+            linhas = [
+                f"Pontuação do humano: {pontos.get('humano', 0)} pares",
+                f"Pontuação do bot: {pontos.get('bot', 0)} pares",
+                f"Nível detectado pelo ML: {nivel_ml or '—'}",
+            ]
+        else:
+            linhas = [
+                f"Bot A: {pontos.get('bot_a', 0)} pares",
+                f"Bot B: {pontos.get('bot_b', 0)} pares",
+                "Demonstração concluída",
+            ]
+        y = 250
+        for texto in linhas:
+            desenhar_texto_centrado(texto, fonte_sub, COR_TEXTO_SUAVE, (LARGURA // 2, y))
+            y += 45
+        desenhar_botao(rect_continuar, "Continuar")
+        desenhar_botao(rect_menu, "← Menu", cor_base=(60, 60, 80))
+        desenhar_botao(rect_sair, "Sair", cor_base=(80, 55, 65))
 
         pygame.display.flip()
         relogio.tick(FPS)
@@ -364,12 +538,13 @@ def criar_agentes(modo):
     return {"bot": AgenteBot(nome="Bot", nivel="INTERMEDIARIO", bot_id="bot")}
 
 
-def jogar(modo):
-    nivel_idx = 0
+def jogar(modo, opcoes):
+    nivel_idx = opcoes["nivel_inicial"]
+    dificuldade = opcoes["dificuldade"]
     bots = criar_agentes(modo)
     while nivel_idx < len(NIVEIS):
         n_pares = NIVEIS[nivel_idx]
-        estado = novo_jogo(n_pares=n_pares, modo=modo)
+        estado = novo_jogo(n_pares=n_pares, dificuldade=dificuldade, modo=modo)
         mapa_visual = mapa_emojis(estado)
 
         if modo == "demo":
@@ -394,10 +569,14 @@ def jogar(modo):
         estado.tempo_inicio_turno = None
         estado.primeira_carta_turno = None
 
-        resultado = loop_partida(estado, nivel_idx, modo, bots, mapa_visual)
+        resultado = loop_partida(estado, nivel_idx, modo, bots, mapa_visual, dificuldade)
+        if resultado == "sair":
+            return "sair"
         if resultado is None:
-            return
+            return None
 
+        nivel_jogado = nivel_idx
+        nivel_ml = None
         if modo == "jogador":
             imprimir_features(estado, nivel_idx)
             features = obter_features_sessao(estado)
@@ -414,8 +593,14 @@ def jogar(modo):
         if resultado == "vitoria_humano" or modo == "demo":
             nivel_idx += 1
 
+        acao = ecra_resultado(estado, nivel_jogado, modo, nivel_ml)
+        if acao == "sair":
+            return "sair"
+        if acao == "menu":
+            return None
 
-def loop_partida(estado, nivel_idx, modo, bots, mapa_visual):
+
+def loop_partida(estado, nivel_idx, modo, bots, mapa_visual, dificuldade=1):
     primeira = None
     segunda = None
     tempo_revelacao = 0
@@ -424,6 +609,7 @@ def loop_partida(estado, nivel_idx, modo, bots, mapa_visual):
     erro_pos = None
     tempo_erro = 0
     animacoes = {}
+    mostrar_pontuacao = False
 
     def actualizar_agentes(pos1, pos2, simbolo1, simbolo2, resultado):
         observacao = {
@@ -441,9 +627,30 @@ def loop_partida(estado, nivel_idx, modo, bots, mapa_visual):
 
         for evento in pygame.event.get():
             if evento.type == pygame.QUIT:
+                return "sair"
+            if evento.type == pygame.KEYDOWN:
+                if evento.key == pygame.K_ESCAPE:
+                    if mostrar_pontuacao:
+                        mostrar_pontuacao = False
+                        tempo_bot = time.time()
+                    else:
+                        return None
+                elif evento.key in (pygame.K_p, pygame.K_P):
+                    mostrar_pontuacao = not mostrar_pontuacao
+                    tempo_bot = time.time()
+            if mostrar_pontuacao:
+                if clicou_botao(evento, rect_botao_fechar()):
+                    mostrar_pontuacao = False
+                    tempo_bot = time.time()
+                continue
+            if clicou_botao(evento, rect_botao_menu()):
                 return None
-            if evento.type == pygame.KEYDOWN and evento.key == pygame.K_ESCAPE:
-                return None
+            if clicou_botao(evento, rect_botao_sair()):
+                return "sair"
+            if clicou_botao(evento, rect_botao_pontuacao()):
+                mostrar_pontuacao = True
+                tempo_bot = time.time()
+                continue
 
             if evento.type == pygame.MOUSEBUTTONDOWN and evento.button == 1:
                 if modo == "jogador" and estado.turno == "humano" and segunda is None and not aguardar_bot:
@@ -472,7 +679,7 @@ def loop_partida(estado, nivel_idx, modo, bots, mapa_visual):
                         segunda = pos_clicada
                         tempo_revelacao = agora
 
-        if segunda is not None and agora - tempo_revelacao >= TEMPO_ESPERA:
+        if not mostrar_pontuacao and segunda is not None and agora - tempo_revelacao >= TEMPO_ESPERA:
             pos1, pos2 = primeira, segunda
             simbolo1 = estado.tabuleiro.cartas[pos1].simbolo
             simbolo2 = estado.tabuleiro.cartas[pos2].simbolo
@@ -490,7 +697,7 @@ def loop_partida(estado, nivel_idx, modo, bots, mapa_visual):
             aguardar_bot = estado.turno in bots
             tempo_bot = time.time()
 
-        if aguardar_bot and segunda is None and not estado.tabuleiro.fim_de_jogo():
+        if not mostrar_pontuacao and aguardar_bot and segunda is None and not estado.tabuleiro.fim_de_jogo():
             if time.time() - tempo_bot > DELAY_BOT:
                 agente = bots.get(estado.turno)
                 accao = agente.decidir(estado) if agente is not None else None
@@ -511,11 +718,13 @@ def loop_partida(estado, nivel_idx, modo, bots, mapa_visual):
                 aguardar_bot = False
 
         desenhar_gradiente()
-        desenhar_hud(estado, nivel_idx, modo)
+        desenhar_hud(estado, nivel_idx, modo, dificuldade, mostrar_pontuacao)
         desenhar_cartas(estado, rects, animacoes, mapa_visual,
                         erro_pos if agora - tempo_erro < 0.4 else None)
         if modo == "demo":
             desenhar_painel_memoria(estado, mapa_visual)
+        if mostrar_pontuacao:
+            desenhar_overlay_pontuacao(estado, nivel_idx)
 
         if estado.tabuleiro.fim_de_jogo():
             if modo == "jogador":
@@ -527,11 +736,14 @@ def loop_partida(estado, nivel_idx, modo, bots, mapa_visual):
 
 
 def main():
+    opcoes = {"nivel_inicial": 0, "dificuldade": 1}
     while True:
-        modo = ecra_menu()
-        if modo is None:
+        escolha = ecra_menu(opcoes)
+        if escolha is None:
             break
-        jogar(modo)
+        modo, opcoes = escolha
+        if jogar(modo, opcoes) == "sair":
+            break
     pygame.quit()
     sys.exit()
 
