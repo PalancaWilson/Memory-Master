@@ -1,16 +1,15 @@
 """
 main.py – Interface Pygame do Memory Master.
-Responsável: Clofia
-
-Correcção: pontuação no Modo Demonstração (bot_a / bot_b).
+Responsável: Clofia (integrado com AgenteBot, ML e IA do Palanca).
 """
 
 import pygame
-import random
 import sys
 import time
 
-from game import novo_jogo
+from agents import AgenteBot
+from game import aplicar_jogada, novo_jogo
+from ml import actualizar_conjunto_dados, criar_bot_adaptativo
 
 # ------------------------------------------------------------
 # Configuração
@@ -95,14 +94,13 @@ def desenhar_texto_centrado(texto, fonte, cor, centro):
     return surf
 
 
-def substituir_simbolos_por_emojis(estado):
-    grupos = {}
-    for c in estado.tabuleiro.cartas.values():
-        grupos.setdefault(c.simbolo, []).append(c)
-    for i, (_, grupo) in enumerate(sorted(grupos.items())):
-        emoji = EMOJIS[i % len(EMOJIS)]
-        for c in grupo:
-            c.simbolo = emoji
+def mapa_emojis(estado):
+    """Mapa visual: mantém os símbolos internos (♠ ♡ ...) intactos para a IA."""
+    simbolos = sorted({carta.simbolo for carta in estado.tabuleiro.cartas.values()})
+    return {
+        simbolo: EMOJIS[indice % len(EMOJIS)]
+        for indice, simbolo in enumerate(simbolos)
+    }
 
 
 def calcular_rects(estado):
@@ -127,7 +125,7 @@ def calcular_rects(estado):
     return rects
 
 
-def desenhar_carta_animada(rect, carta, animacao=None, destaque_erro=False):
+def desenhar_carta_animada(rect, carta, mapa_visual, animacao=None, destaque_erro=False):
     sombra = rect.move(0, 4)
     pygame.draw.rect(ecra, (12, 13, 22), sombra, border_radius=RAIO)
 
@@ -149,16 +147,17 @@ def desenhar_carta_animada(rect, carta, animacao=None, destaque_erro=False):
     rect_anim = pygame.Rect(0, 0, largura, rect.height)
     rect_anim.center = rect.center
 
+    simbolo_visual = mapa_visual.get(carta.simbolo, carta.simbolo)
     if carta.encontrada:
         pygame.draw.rect(ecra, COR_PAR, rect_anim, border_radius=RAIO)
         pygame.draw.rect(ecra, COR_PAR_BORDA, rect_anim, 3, border_radius=RAIO)
-        surf = fonte_emoji.render(carta.simbolo, True, (255, 255, 255))
+        surf = fonte_emoji.render(simbolo_visual, True, (255, 255, 255))
         ecra.blit(surf, surf.get_rect(center=rect_anim.center))
     elif mostrar_frente:
         pygame.draw.rect(ecra, COR_CARTA_FRENTE, rect_anim, border_radius=RAIO)
         borda = COR_ERRO if destaque_erro else COR_CARTA_FRENTE_BORDA
         pygame.draw.rect(ecra, borda, rect_anim, 3, border_radius=RAIO)
-        surf = fonte_emoji.render(carta.simbolo, True, (30, 32, 48))
+        surf = fonte_emoji.render(simbolo_visual, True, (30, 32, 48))
         ecra.blit(surf, surf.get_rect(center=rect_anim.center))
     else:
         pygame.draw.rect(ecra, COR_CARTA_VERSO, rect_anim, border_radius=RAIO)
@@ -170,13 +169,13 @@ def desenhar_carta_animada(rect, carta, animacao=None, destaque_erro=False):
         ecra.blit(interro, interro.get_rect(center=rect_anim.center))
 
 
-def desenhar_cartas(estado, rects, animacoes, erro_pos=None):
+def desenhar_cartas(estado, rects, animacoes, mapa_visual, erro_pos=None):
     for pos, carta in estado.tabuleiro.cartas.items():
         anim = animacoes.get(pos)
         if anim is not None and time.time() - anim["inicio"] >= DURACAO_FLIP:
             animacoes.pop(pos, None)
             anim = None
-        desenhar_carta_animada(rects[pos], carta, anim, destaque_erro=(pos == erro_pos))
+        desenhar_carta_animada(rects[pos], carta, mapa_visual, anim, destaque_erro=(pos == erro_pos))
 
 
 def desenhar_hud(estado, nivel_idx, modo):
@@ -205,15 +204,20 @@ def desenhar_hud(estado, nivel_idx, modo):
         w = int(300 * encontrados / total)
         pygame.draw.rect(ecra, COR_ACENTO, (barra_rect.x, barra_rect.y, w, 12), border_radius=6)
 
-    painel_dir = pygame.Rect(LARGURA - 320, 20, 300, 90)
+    painel_dir = pygame.Rect(LARGURA - 320, 20, 300, 110)
     desenhar_painel(painel_dir)
     turno = estado.turno.replace("_", " ").capitalize()
     cor_turno = COR_PAR if ("humano" in estado.turno or estado.turno == "bot_a") else COR_ACENTO2
     ecra.blit(fonte_hud.render("Turno", True, COR_TEXTO_SUAVE), (LARGURA - 300, 32))
-    ecra.blit(fonte_hud_bold.render(turno, True, cor_turno), (LARGURA - 300, 58))
+    ecra.blit(fonte_hud_bold.render(turno, True, cor_turno), (LARGURA - 300, 54))
+    nivel_ia = estado.nivel_detectado or "—"
+    ecra.blit(fonte_hud.render(f"IA: {nivel_ia}", True, COR_TEXTO_SUAVE), (LARGURA - 300, 78))
+    decisao = getattr(estado, "ultima_decisao", "")
+    if decisao:
+        ecra.blit(fonte_hud.render(decisao, True, COR_ACENTO), (LARGURA - 300, 98))
 
 
-def desenhar_painel_memoria(estado):
+def desenhar_painel_memoria(estado, mapa_visual):
     painel = pygame.Rect(LARGURA - 220, 130, 200, ALTURA - 160)
     desenhar_painel(painel)
     ecra.blit(fonte_hud_bold.render("Memória dos Bots", True, COR_TEXTO), (painel.x + 14, painel.y + 12))
@@ -229,7 +233,7 @@ def desenhar_painel_memoria(estado):
             y += 24
         else:
             for pos, simbolo in list(mem.items())[:10]:
-                txt = f"{pos}  {simbolo}"
+                txt = f"{pos}  {mapa_visual.get(simbolo, simbolo)}"
                 ecra.blit(fonte_hud.render(txt, True, (210, 215, 235)), (painel.x + 24, y))
                 y += 22
         y += 8
@@ -295,10 +299,6 @@ def imprimir_features(estado, nivel_idx):
     print("=" * 40)
 
 
-def predict_player_level(features):
-    return 1
-
-
 # ------------------------------------------------------------
 # Menu
 # ------------------------------------------------------------
@@ -354,20 +354,33 @@ def ecra_menu():
 # ------------------------------------------------------------
 # Jogo
 # ------------------------------------------------------------
+def criar_agentes(modo):
+    """Cria os bot_ids usados no modo escolhido."""
+    if modo == "demo":
+        return {
+            "bot_a": AgenteBot(nome="Bot A", nivel="INICIANTE", bot_id="bot_a"),
+            "bot_b": AgenteBot(nome="Bot B", nivel="AVANCADO", bot_id="bot_b"),
+        }
+    return {"bot": AgenteBot(nome="Bot", nivel="INTERMEDIARIO", bot_id="bot")}
+
+
 def jogar(modo):
     nivel_idx = 0
+    bots = criar_agentes(modo)
     while nivel_idx < len(NIVEIS):
         n_pares = NIVEIS[nivel_idx]
         estado = novo_jogo(n_pares=n_pares, modo=modo)
-        substituir_simbolos_por_emojis(estado)
+        mapa_visual = mapa_emojis(estado)
 
-        # CORREÇÃO: inicializar pontuação conforme o modo
         if modo == "demo":
             estado.pontuacao = {"bot_a": 0, "bot_b": 0}
             estado.turno = "bot_a"
         else:
             estado.pontuacao = {"humano": 0, "bot": 0}
             estado.turno = "humano"
+        estado.nivel_detectado = (bots.get(estado.turno) or bots["bot"]).nivel
+        estado.ultima_decisao = ""
+        if estado.turno == "humano":
             registar_inicio_turno_humano(estado)
 
         estado.features_atuais = {
@@ -381,28 +394,46 @@ def jogar(modo):
         estado.tempo_inicio_turno = None
         estado.primeira_carta_turno = None
 
-        resultado = loop_partida(estado, nivel_idx, modo)
+        resultado = loop_partida(estado, nivel_idx, modo, bots, mapa_visual)
         if resultado is None:
             return
 
         if modo == "jogador":
             imprimir_features(estado, nivel_idx)
-            nivel_ml = predict_player_level(obter_features_sessao(estado))
-            print(f"Nível detectado pelo ML (placeholder): {nivel_ml}")
+            features = obter_features_sessao(estado)
+            try:
+                bot_adaptativo, nivel_ml = criar_bot_adaptativo(features, nome="Bot", bot_id="bot")
+                actualizar_conjunto_dados(features, nivel_ml)
+            except Exception as erro:
+                print(f"ML indisponível ({erro}); a manter o nível actual.")
+                bot_adaptativo = AgenteBot(nome="Bot", nivel=bots["bot"].nivel, bot_id="bot")
+                nivel_ml = bot_adaptativo.nivel
+            print(f"Nível detectado pelo ML: {nivel_ml}")
+            bots = {"bot": bot_adaptativo}
 
         if resultado == "vitoria_humano" or modo == "demo":
             nivel_idx += 1
 
 
-def loop_partida(estado, nivel_idx, modo):
+def loop_partida(estado, nivel_idx, modo, bots, mapa_visual):
     primeira = None
     segunda = None
     tempo_revelacao = 0
-    aguardar_bot = False
-    tempo_bot = 0
+    aguardar_bot = estado.turno in bots
+    tempo_bot = time.time()
     erro_pos = None
     tempo_erro = 0
     animacoes = {}
+
+    def actualizar_agentes(pos1, pos2, simbolo1, simbolo2, resultado):
+        observacao = {
+            pos1: (simbolo1, resultado == "par"),
+            pos2: (simbolo2, resultado == "par"),
+        }
+        for agente in bots.values():
+            agente.actualizar_memoria(estado, observacao)
+            agente.registar_resultado((pos1, pos2), resultado)
+            estado.memoria_bots[agente.bot_id] = dict(agente.memoria)
 
     while True:
         rects = calcular_rects(estado)
@@ -443,59 +474,48 @@ def loop_partida(estado, nivel_idx, modo):
 
         if segunda is not None and agora - tempo_revelacao >= TEMPO_ESPERA:
             pos1, pos2 = primeira, segunda
+            simbolo1 = estado.tabuleiro.cartas[pos1].simbolo
+            simbolo2 = estado.tabuleiro.cartas[pos2].simbolo
             primeira = None
             segunda = None
-            era_par = estado.tabuleiro.verificar_par(pos1, pos2)
-            if era_par:
-                if estado.turno in estado.pontuacao:
-                    estado.pontuacao[estado.turno] += 1
-                estado.historico.append((estado.turno, pos1, pos2, "par"))
-                if estado.turno == "bot":
-                    aguardar_bot = True
-                    tempo_bot = time.time()
-                if modo == "jogador" and estado.turno == "humano":
-                    registar_resultado_turno(estado, "par")
-            else:
-                estado.tabuleiro.esconder(pos1, pos2)
-                estado.historico.append((estado.turno, pos1, pos2, "erro"))
+            _, resultado = aplicar_jogada(estado, pos1, pos2)
+            actualizar_agentes(pos1, pos2, simbolo1, simbolo2, resultado)
+            if resultado == "erro":
                 erro_pos = pos1
                 tempo_erro = agora
-                if modo == "jogador":
-                    if estado.turno == "humano":
-                        registar_resultado_turno(estado, "erro")
-                    estado.turno = "bot" if estado.turno == "humano" else "humano"
-                else:
-                    estado.turno = "bot_b" if estado.turno == "bot_a" else "bot_a"
-                if estado.turno == "bot":
-                    aguardar_bot = True
-                    tempo_bot = time.time()
+            if modo == "jogador":
+                registar_resultado_turno(estado, resultado)
+                if estado.turno == "humano":
+                    registar_inicio_turno_humano(estado)
+            aguardar_bot = estado.turno in bots
+            tempo_bot = time.time()
 
-        turno_bot = (estado.turno == "bot") or (modo == "demo")
-        if turno_bot and segunda is None and not estado.tabuleiro.fim_de_jogo():
-            if modo == "demo" or aguardar_bot:
-                if time.time() - tempo_bot > DELAY_BOT:
-                    livres = estado.tabuleiro.posicoes_livres()
-                    if len(livres) >= 2:
-                        p1, p2 = random.sample(livres, 2)
-                        estado.tabuleiro.revelar(p1)
-                        estado.tabuleiro.revelar(p2)
-                        animacoes[p1] = {"inicio": time.time()}
-                        animacoes[p2] = {"inicio": time.time()}
-                        primeira = p1
-                        segunda = p2
-                        tempo_revelacao = time.time()
-                        bot = estado.turno if modo == "demo" else "bot"
-                        estado.memoria_bots.setdefault(bot, {})
-                        estado.memoria_bots[bot][p1] = estado.tabuleiro.cartas[p1].simbolo
-                        estado.memoria_bots[bot][p2] = estado.tabuleiro.cartas[p2].simbolo
-                    aguardar_bot = False
-                    tempo_bot = time.time()
+        if aguardar_bot and segunda is None and not estado.tabuleiro.fim_de_jogo():
+            if time.time() - tempo_bot > DELAY_BOT:
+                agente = bots.get(estado.turno)
+                accao = agente.decidir(estado) if agente is not None else None
+                if accao is not None:
+                    p1, p2 = accao
+                    estado.tabuleiro.revelar(p1)
+                    estado.tabuleiro.revelar(p2)
+                    animacoes[p1] = {"inicio": time.time()}
+                    animacoes[p2] = {"inicio": time.time()}
+                    primeira = p1
+                    segunda = p2
+                    tempo_revelacao = time.time()
+                    estado.nivel_detectado = agente.nivel
+                    if agente.ultimo_log:
+                        estado.ultima_decisao = (
+                            f"{agente.ultimo_log.get('algoritmo')} · {agente.ultimo_log.get('motivo')}"
+                        )
+                aguardar_bot = False
 
         desenhar_gradiente()
         desenhar_hud(estado, nivel_idx, modo)
-        desenhar_cartas(estado, rects, animacoes, erro_pos if agora - tempo_erro < 0.4 else None)
+        desenhar_cartas(estado, rects, animacoes, mapa_visual,
+                        erro_pos if agora - tempo_erro < 0.4 else None)
         if modo == "demo":
-            desenhar_painel_memoria(estado)
+            desenhar_painel_memoria(estado, mapa_visual)
 
         if estado.tabuleiro.fim_de_jogo():
             if modo == "jogador":

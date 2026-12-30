@@ -24,7 +24,23 @@ class Tabuleiro:
         self._gerar()
 
     def _gerar(self):
-        """Gera pares e distribui pelas posições da grelha."""
+        """Gera pares e distribui pelas posicoes da grelha (usa CSP do Palanca)."""
+        # Tenta gerar com CSP (respeita restricoes por dificuldade)
+        try:
+            from agents.csp import generate_board_csp
+
+            resultado = generate_board_csp(self.n_pares, dificuldade=self.dificuldade)
+            atribuicao = resultado.get("posicoes", {})
+            for pos, simbolo in atribuicao.items():
+                self.cartas[pos] = Carta(simbolo)
+            if len(self.cartas) == self.n_pares * 2:
+                return
+            # Se algo falhar, cai no fallback abaixo
+            self.cartas = {}
+        except Exception:
+            self.cartas = {}
+
+        # Fallback: geracao aleatoria simples
         simbolos = [chr(0x2660 + i) for i in range(self.n_pares)]  # ♠ ♡ ♢ ♣ ...
         baralho = simbolos * 2
         random.shuffle(baralho)
@@ -93,6 +109,7 @@ class EstadoJogo:
         self.nivel_detectado = None
         self.historico = []
         self.primeira_carta = None  # pos da primeira carta virada na jogada actual
+        self.ultima_decisao = ""
 
     def __repr__(self):
         return (f"EstadoJogo(modo={self.modo}, turno={self.turno}, "
